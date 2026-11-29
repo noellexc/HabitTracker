@@ -1,0 +1,45 @@
+{
+  "configurations" : [
+    {
+      "id" : "A7E0CB60-53B5-4AF7-99C6-B15660310F6A",
+      "name" : "Test Scheme Action",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "performanceAntipatternCheckerEnabled" : true,
+    "targetForVariableExpansion" : {
+      "containerPath" : "container:HabitTracker.xcodeproj",
+      "identifier" : "E1694CF730BC6D51006DAF0C",
+      "name" : "HabitTracker"
+    }
+  },
+  "testTargets" : [
+    {
+      "parallelizable" : false,
+      "target" : {
+        "containerPath" : "container:HabitTracker.xcodeproj",
+        "identifier" : "E1694D0630BC6D54006DAF0C",
+        "name" : "HabitTrackerTests"
+      }
+    },
+    {
+      "parallelizable" : true,
+      "skippedTests" : [
+        "HabitTrackerUITests",
+        "HabitTrackerUITests\/testExample()",
+        "HabitTrackerUITests\/testLaunchPerformance()",
+        "HabitTrackerUITestsLaunchTests",
+        "HabitTrackerUITestsLaunchTests\/testLaunch()"
+      ],
+      "target" : {
+        "containerPath" : "container:HabitTracker.xcodeproj",
+        "identifier" : "E1694D1030BC6D54006DAF0C",
+        "name" : "HabitTrackerUITests"
+      }
+    }
+  ],
+  "version" : 1
+}
