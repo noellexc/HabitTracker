@@ -24,5 +24,9 @@ struct ContentView: View {
                 Label("Entdecken", systemImage: "magnifyingglass")
             }
         }
+        .tint(Theme.sage)
+        // Datums- und Monatsnamen immer deutsch formatieren,
+        // unabhängig von der Projekt-Entwicklungssprache.
+        .environment(\.locale, Locale(identifier: "de_DE"))
     }
 }

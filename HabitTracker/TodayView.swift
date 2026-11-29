@@ -11,7 +11,10 @@ import SwiftData
 struct TodayView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
-    @Query private var habits: [Habit]
+    // Feste Reihenfolge (älteste Challenge zuerst), damit die Karten
+    // beim Abhaken oder Zurücknavigieren nicht ihre Position wechseln.
+    @Query(sort: [SortDescriptor(\Habit.startDate), SortDescriptor(\Habit.title)])
+    private var habits: [Habit]
 
     private var activeHabits: [Habit] {
         habits.filter { $0.status == .active }
@@ -28,59 +31,34 @@ struct TodayView: View {
     var body: some View {
         Group {
             if activeHabits.isEmpty && completedHabits.isEmpty {
-                ContentUnavailableView(
-                    "Keine laufenden Habits",
-                    systemImage: "checkmark.circle",
-                    description: Text(
-                        "Wähle unter Entdecken ein Habit aus"
-                    )
-                )
+                emptyState
             } else {
-                List {
-                    if !activeHabits.isEmpty {
-                        Section {
-                            Text("\(completedToday) von \(activeHabits.count) heute erledigt")
-                                .font(.headline)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        if !activeHabits.isEmpty {
+                            progressCard
 
-                            ProgressView(
-                                value: Double(completedToday),
-                                total: Double(activeHabits.count)
-                            )
-                        }
-
-                        Section("Meine Habits") {
-                            ForEach(activeHabits) { habit in
-                                habitRow(habit)
+                            section("Meine Habits") {
+                                ForEach(activeHabits) { habit in
+                                    habitCard(habit)
+                                }
                             }
                         }
-                    }
 
-                    if !completedHabits.isEmpty {
-                        Section("Abgeschlossen") {
-                            ForEach(completedHabits) { habit in
-                                let stats = HabitStatistics(habit: habit)
-
-                                NavigationLink {
-                                    HabitDetailView(habit: habit)
-                                } label: {
-                                    HStack {
-                                        Image(systemName: habit.symbol)
-
-                                        VStack(alignment: .leading) {
-                                            Text(habit.title)
-
-                                            Text("\(stats.completedDays) von \(habit.duration) Tagen")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
+                        if !completedHabits.isEmpty {
+                            section("Abgeschlossen") {
+                                ForEach(completedHabits) { habit in
+                                    completedCard(habit)
                                 }
                             }
                         }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 24)
                 }
             }
         }
+        .background(Theme.background)
         .navigationTitle("Heute")
         .onAppear {
             updateStatus()
@@ -92,38 +70,161 @@ struct TodayView: View {
         }
     }
 
-    private func habitRow(_ habit: Habit) -> some View {
-        let stats = HabitStatistics(habit: habit)
+    // MARK: - Tagesfortschritt
 
-        return HStack(spacing: 16) {
-            Image(systemName: habit.symbol)
-                .font(.title2)
-                .frame(width: 40)
+    private var progressCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(Date(), format: .dateTime.weekday(.wide).day().month(.wide))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            Text("\(completedToday) von \(activeHabits.count) erledigt")
+                .font(.title2.bold())
+
+            // Ein Segment pro laufendem Habit, gefüllt in der Habit-Farbe,
+            // sobald es heute abgehakt wurde.
+            HStack(spacing: 6) {
+                ForEach(activeHabits) { habit in
+                    let color = HabitColor.forTemplate(habit.templateID)
+                    Capsule()
+                        .fill(isDone(habit) ? color.main : Theme.neutral)
+                        .frame(height: 8)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+        .card(padding: 20)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Laufende Habits
+
+    private func habitCard(_ habit: Habit) -> some View {
+        let stats = HabitStatistics(habit: habit)
+        let color = HabitColor.forTemplate(habit.templateID)
+        let done = isDone(habit)
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                NavigationLink {
+                    HabitDetailView(habit: habit)
+                } label: {
+                    HStack(spacing: 12) {
+                        SymbolTile(symbol: habit.symbol, color: color)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(habit.title)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+
+                            Text("Tag \(stats.elapsedDays) von \(habit.duration)")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    toggleToday(habit)
+                } label: {
+                    Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 30, weight: .regular))
+                        .foregroundStyle(done ? color.main : Color.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(done ? "Heute erledigt" : "Heute abhaken")
+                .accessibilityValue(habit.title)
+            }
 
             NavigationLink {
                 HabitDetailView(habit: habit)
             } label: {
-                VStack(alignment: .leading, spacing: 6) {
+                DaySquaresView(habit: habit)
+            }
+            .buttonStyle(.plain)
+        }
+        .card()
+    }
+
+    // MARK: - Abgeschlossene Habits
+
+    private func completedCard(_ habit: Habit) -> some View {
+        let stats = HabitStatistics(habit: habit)
+        let color = HabitColor.forTemplate(habit.templateID)
+
+        return NavigationLink {
+            HabitDetailView(habit: habit)
+        } label: {
+            HStack(spacing: 12) {
+                SymbolTile(symbol: habit.symbol, color: color, size: 36)
+
+                VStack(alignment: .leading, spacing: 2) {
                     Text(habit.title)
                         .font(.headline)
 
-                    Text("Tag \(stats.elapsedDays) von \(habit.duration)")
-                        .font(.caption)
+                    Text("\(stats.completedDays) von \(habit.duration) Tagen")
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
+                }
 
-                    ProgressView(value: stats.progress)
+                Spacer(minLength: 0)
+
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .card()
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Leerer Zustand
+
+    private var emptyState: some View {
+        VStack(spacing: 16) {
+            // Dekorative Mini-Heatmap in der Akzentfarbe
+            Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                ForEach(0..<3, id: \.self) { row in
+                    GridRow {
+                        ForEach(0..<5, id: \.self) { column in
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(Theme.sage.opacity((row + column) % 3 == 0 ? 0.8 : 0.2))
+                                .frame(width: 22, height: 22)
+                        }
+                    }
                 }
             }
+            .accessibilityHidden(true)
 
-            Button {
-                toggleToday(habit)
-            } label: {
-                Image(systemName: isDone(habit)
-                      ? "checkmark.circle.fill"
-                      : "circle")
-                    .font(.title2)
-            }
-            .buttonStyle(.borderless)
+            Text("Keine laufenden Habits")
+                .font(.title3.bold())
+
+            Text("Wähle unter Entdecken ein Habit aus")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Hilfsfunktionen
+
+    private func section<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+
+            content()
         }
     }
 

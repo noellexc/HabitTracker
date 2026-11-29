@@ -26,114 +26,28 @@ struct HabitDetailView: View {
         HabitStatistics(habit: habit)
     }
 
+    private var color: HabitColor {
+        HabitColor.forTemplate(habit.templateID)
+    }
+
     var body: some View {
-        List {
-            Section {
-                Text(habit.title)
-                    .font(.title2.bold())
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                headerCard
+                metricsSection
+                calendarCard
 
-                Text("Tag \(stats.elapsedDays) von \(habit.duration)")
-
-                ProgressView(value: stats.progress)
-            }
-
-            Section("Auswertung") {
-                LabeledContent("Quote") {
-                    Text(stats.completionRate, format: .percent.precision(.fractionLength(0)))
-                }
-
-                LabeledContent("Aktueller Streak",
-                               value: "\(stats.currentStreak) Tage")
-
-                LabeledContent("Längster Streak",
-                               value: "\(stats.longestStreak) Tage")
-            }
-
-            Section("Kalender") {
-                HStack {
-                    Button {
-                        changeMonth(-1)
-                    } label: {
-                        Image(systemName: "chevron.left")
-                    }
-                    .buttonStyle(.borderless)
-
-                    Spacer()
-
-                    Text(displayedMonth.formatted(.dateTime.month(.wide).year()))
-                        .font(.headline)
-
-                    Spacer()
-
-                    Button {
-                        changeMonth(1)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                    }
-                    .buttonStyle(.borderless)
-                }
-
-                Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-                    GridRow {
-                        ForEach(["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"],
-                                id: \.self) { day in
-                            Text(day)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    ForEach(0..<6, id: \.self) { week in
-                        GridRow {
-                            ForEach(0..<7, id: \.self) { weekday in
-                                let index = week * 7 + weekday - leadingSpaces
-
-                                if daysInMonth.indices.contains(index) {
-                                    dayCell(daysInMonth[index])
-                                } else {
-                                    Color.clear
-                                        .frame(width: 32, height: 32)
-                                }
-                            }
-                        }
-                    }
+                if habit.status == .active {
+                    reminderCard
+                    endButton
                 }
             }
-            if habit.status == .active {
-                Section("Erinnerung") {
-                    Toggle("Tägliche Erinnerung",
-                           isOn: $reminderEnabled)
-                        .onChange(of: reminderEnabled) { _, enabled in
-                            if !enabled {
-                                NotificationManager.removeReminder(for: habit)
-                                habit.reminderTime = nil
-                            }
-                        }
-
-                    if reminderEnabled {
-                        DatePicker(
-                            "Uhrzeit",
-                            selection: $reminderTime,
-                            displayedComponents: .hourAndMinute
-                        )
-
-                        Button("Erinnerung speichern") {
-                            Task {
-                                await saveReminder()
-                            }
-                        }
-                    }
-                }
-            }
-            if habit.status == .active {
-                Section {
-                    Button("Habit beenden", role: .destructive) {
-                        showEndConfirmation = true
-                    }
-                }
-            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
         }
+        .background(Theme.background)
         .navigationTitle("Details")
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             reminderEnabled = habit.reminderTime != nil
             reminderTime = habit.reminderTime ?? Date()
@@ -142,11 +56,10 @@ struct HabitDetailView: View {
                isPresented: $showReminderError) {
             Button("OK", role: .cancel) {}
         }
-               .alert(
-                   "Habit wirklich beenden?",
-                   isPresented: $showEndConfirmation
-               )
-        {
+        .alert(
+            "Habit wirklich beenden?",
+            isPresented: $showEndConfirmation
+        ) {
             Button("Habit beenden", role: .destructive) {
                 NotificationManager.removeReminder(for: habit)
                 habit.reminderTime = nil
@@ -157,6 +70,232 @@ struct HabitDetailView: View {
             Button("Abbrechen", role: .cancel) {}
         }
     }
+
+    // MARK: - Kopfbereich
+
+    private var headerCard: some View {
+        HStack(spacing: 14) {
+            SymbolTile(symbol: habit.symbol, color: color, size: 56)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(habit.title)
+                    .font(.title2.bold())
+
+                Text("Tag \(stats.elapsedDays) von \(habit.duration)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .card()
+    }
+
+    // MARK: - Kennzahlen
+
+    private var metricsSection: some View {
+        // Bei sehr großer Schrift werden die Karten untereinander angeordnet.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { metricCards }
+            VStack(spacing: 12) { metricCards }
+        }
+    }
+
+    @ViewBuilder
+    private var metricCards: some View {
+        metricCard(
+            title: "Quote",
+            value: Text(stats.completionRate, format: .percent.precision(.fractionLength(0)))
+        )
+        metricCard(title: "Aktueller Streak", value: Text(dayCount(stats.currentStreak)))
+        metricCard(title: "Längster Streak", value: Text(dayCount(stats.longestStreak)))
+    }
+
+    private func metricCard(title: String, value: Text) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            value
+                .font(.title3.bold())
+                .foregroundStyle(color.main)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .card(padding: 14)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Kalender
+
+    private var calendarCard: some View {
+        VStack(spacing: 16) {
+            HStack {
+                Button {
+                    changeMonth(-1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Vorheriger Monat")
+
+                Spacer()
+
+                Text(displayedMonth, format: .dateTime.month(.wide).year())
+                    .font(.headline)
+
+                Spacer()
+
+                Button {
+                    changeMonth(1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Nächster Monat")
+            }
+            .tint(Theme.sage)
+
+            // Grid/GridRow statt LazyVGrid (vermeidet frühere Layoutfehler)
+            Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                GridRow {
+                    ForEach(["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"],
+                            id: \.self) { day in
+                        Text(day)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+
+                ForEach(0..<6, id: \.self) { week in
+                    GridRow {
+                        ForEach(0..<7, id: \.self) { weekday in
+                            let index = week * 7 + weekday - leadingSpaces
+
+                            if daysInMonth.indices.contains(index) {
+                                dayCell(daysInMonth[index])
+                            } else {
+                                Color.clear
+                                    .frame(maxWidth: .infinity, minHeight: 36)
+                            }
+                        }
+                    }
+                }
+            }
+
+            legend
+        }
+        .card()
+    }
+
+    private var legend: some View {
+        // Bei großer Schrift zweispaltig statt in einer Zeile.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) {
+                doneLegend
+                openLegend
+                todayLegend
+                plannedLegend
+            }
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+                GridRow {
+                    doneLegend
+                    openLegend
+                }
+                GridRow {
+                    todayLegend
+                    plannedLegend
+                }
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var doneLegend: some View {
+        legendItem("Erledigt") {
+            RoundedRectangle(cornerRadius: 3).fill(color.main)
+        }
+    }
+
+    private var openLegend: some View {
+        legendItem("Offen") {
+            RoundedRectangle(cornerRadius: 3).fill(Theme.neutral)
+        }
+    }
+
+    private var todayLegend: some View {
+        legendItem("Heute") {
+            RoundedRectangle(cornerRadius: 3).strokeBorder(color.main, lineWidth: 1.5)
+        }
+    }
+
+    private var plannedLegend: some View {
+        legendItem("Geplant") {
+            RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.neutralStroke, lineWidth: 1)
+        }
+    }
+
+    private func legendItem<S: View>(_ title: String, @ViewBuilder swatch: () -> S) -> some View {
+        HStack(spacing: 6) {
+            swatch().frame(width: 12, height: 12)
+            Text(title)
+        }
+    }
+
+    // MARK: - Erinnerung
+
+    private var reminderCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle(isOn: $reminderEnabled) {
+                Label("Tägliche Erinnerung", systemImage: "bell")
+            }
+            .tint(Theme.sage)
+            .onChange(of: reminderEnabled) { _, enabled in
+                if !enabled {
+                    NotificationManager.removeReminder(for: habit)
+                    habit.reminderTime = nil
+                }
+            }
+
+            if reminderEnabled {
+                Divider()
+
+                DatePicker(
+                    "Uhrzeit",
+                    selection: $reminderTime,
+                    displayedComponents: .hourAndMinute
+                )
+
+                Button("Erinnerung speichern") {
+                    Task {
+                        await saveReminder()
+                    }
+                }
+                .buttonStyle(.bordered)
+                .tint(Theme.sage)
+            }
+        }
+        .card()
+    }
+
+    // MARK: - Beenden
+
+    private var endButton: some View {
+        Button(role: .destructive) {
+            showEndConfirmation = true
+        } label: {
+            Text("Habit beenden")
+                .font(.body.weight(.medium))
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .card(padding: 8)
+    }
+
+    // MARK: - Kalenderlogik
 
     private var monthStart: Date {
         calendar.dateInterval(
@@ -209,27 +348,45 @@ struct HabitDetailView: View {
     private func dayCell(_ date: Date) -> some View {
         let completed = isCompleted(date)
         let editable = isEditable(date)
+        let isToday = calendar.isDateInToday(date)
+        let isPlanned = habit.status == .active &&
+            date > calendar.startOfDay(for: Date()) &&
+            date < stats.endDate
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
         return Button {
             toggleDay(date)
         } label: {
             Text("\(calendar.component(.day, from: date))")
-                .font(.caption)
-                .frame(width: 32, height: 32)
+                .font(.footnote.weight(completed ? .semibold : .regular))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(maxWidth: .infinity, minHeight: 36)
                 .background(
-                    completed ? Color.green :
-                    editable ? Color.gray.opacity(0.2) :
-                    Color.clear
+                    completed ? color.main :
+                    editable && !isToday ? Theme.neutral :
+                    Color.clear,
+                    in: shape
                 )
+                .overlay {
+                    if isToday && !completed {
+                        shape.strokeBorder(color.main, lineWidth: 1.5)
+                    } else if isPlanned {
+                        shape.strokeBorder(Theme.neutralStroke, lineWidth: 1)
+                    }
+                }
                 .foregroundStyle(
-                    completed ? Color.white :
+                    completed ? Theme.onAccent :
                     editable ? Color.primary :
                     Color.secondary
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
         .disabled(!editable)
+        .accessibilityLabel(
+            date.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "de_DE")))
+        )
+        .accessibilityValue(completed ? "Erledigt" : "Nicht erledigt")
     }
 
     private func toggleDay(_ date: Date) {
@@ -244,6 +401,7 @@ struct HabitDetailView: View {
             modelContext.insert(entry)
         }
     }
+
     @MainActor
     private func saveReminder() async {
         if reminderEnabled {
